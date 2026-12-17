@@ -1,0 +1,170 @@
+<!--
+  simple_car.xml — MuJoCo MJCF Robot Model (similar in purpose to URDF in ROS)
+
+  How to read this file:
+  - MuJoCo uses SI units everywhere: meters (m), kilograms (kg), seconds (s), radians (rad).
+  - Coordinate system (right-handed):
+      +X = Forward (direction the car faces)
+      +Y = Left
+      +Z = Up (gravity pulls toward -Z)
+  - Structure of a MuJoCo XML file:
+      1. <compiler> / <option> : physics engine settings (timestep, gravity, angle units)
+      2. <visual> / <asset>    : colors, textures, materials (visual appearance only)
+      3. <worldbody>           : the 3D scene and robot kinematic tree (bodies, joints, shapes)
+      4. <actuator>            : motors attached to joints (controlled by Python via `data.ctrl`)
+-->
+<mujoco model="simple_car">
+  <!-- All angles are in radians; autolimits automatically enables joint/control limits -->
+  <compiler angle="radian" autolimits="true"/>
+
+  <!-- Physics step size = 0.002 s (500 physics steps per second); Earth gravity along -Z -->
+  <option timestep="0.002" gravity="0 0 -9.81"/>
+
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+    <!-- Soft headlight attached to the camera so the car is always nicely lit -->
+    <headlight ambient="0.45 0.45 0.45" diffuse="0.65 0.65 0.65"/>
+  </visual>
+
+  <!-- Reusable textures and materials (rgba = Red, Green, Blue, Alpha in range 0..1) -->
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" width="512" height="512"
+             rgb1="0.88 0.90 0.92" rgb2="0.76 0.80 0.84"/>
+    <material name="grid_mat" texture="grid" texrepeat="16 16" reflectance="0.08"/>
+    <material name="body_mat" rgba="0.16 0.48 0.86 1"/>
+    <material name="cabin_mat" rgba="0.12 0.16 0.22 1"/>
+    <material name="wheel_mat" rgba="0.18 0.18 0.20 1"/>
+    <material name="headlight_mat" rgba="1.0 0.92 0.45 1"/>
+  </asset>
+
+  <!--
+    <worldbody> is the fixed world frame.
+    - Anything placed directly in <worldbody> WITHOUT a joint is static (cannot move).
+    - A <body> WITH a joint can move relative to its parent body.
+  -->
+  <worldbody>
+    <light pos="0 0 8" dir="0 0 -1" diffuse="0.85 0.85 0.85"/>
+
+    <!--
+      Ground plane (infinite flat floor; `size` controls rendering grid extent).
+      friction="sliding torsional rolling": high sliding friction (0.9) lets the
+      spinning wheels grip the floor and push the car forward.
+    -->
+    <geom name="floor" type="plane" size="15 15 0.1" material="grid_mat" friction="0.9 0.005 0.0001"/>
+
+    <!--
+      ROBOT CAR (4-wheel differential-drive / skid-steer robot)
+      pos="0 0 0.14": starts 0.14 m above the floor so the bottom of the wheels
+                      (at z = 0.14 - 0.04 - 0.10 = 0.00 m) rests right on the ground.
+    -->
+    <body name="car" pos="0 0 0.14">
+      <!--
+        <freejoint> gives the car 6 degrees of freedom (3D position x,y,z + 3D orientation),
+        so it is free to drive, turn, and bounce under physics.
+        NOTE: We NEVER set this joint's velocity in Python — the car moves solely because
+        the wheel motors spin the wheels against the floor!
+      -->
+      <freejoint name="car_freejoint"/>
+
+      <!--
+        Main chassis box.
+        NOTE: In MuJoCo, box `size="hx hy hz"` uses HALF-extents!
+        So size="0.28 0.16 0.055" means 0.56 m long (X), 0.32 m wide (Y), 0.11 m tall (Z).
+      -->
+      <geom name="chassis" type="box" size="0.28 0.16 0.055" pos="0 0 0.01"
+            mass="4.0" material="body_mat"/>
+
+      <!-- Upper cabin, shifted slightly toward -X (rear) so front vs. back is easy to see -->
+      <geom name="cabin" type="box" size="0.13 0.13 0.045" pos="-0.03 0 0.105"
+            mass="0.5" material="cabin_mat"/>
+
+      <!--
+        Decorative yellow headlights on the +X (front) face.
+        contype="0" conaffinity="0" disables collisions so these are purely visual.
+      -->
+      <geom name="headlight_l" type="sphere" size="0.028" pos="0.28 0.09 0.02"
+            mass="0.01" material="headlight_mat" contype="0" conaffinity="0"/>
+      <geom name="headlight_r" type="sphere" size="0.028" pos="0.28 -0.09 0.02"
+            mass="0.01" material="headlight_mat" contype="0" conaffinity="0"/>
+
+      <!--
+        FOUR WHEELS (child bodies of `car`, so `pos` is relative to the car center)
+        - Front wheels are at x = +0.14, Rear wheels at x = -0.14
+        - Left wheels are at  y = +0.19, Right wheels at y = -0.19
+        - Each wheel has a 1-DOF hinge joint rotating about the +Y axis (`axis="0 1 0"`).
+          By the right-hand rule around +Y, a POSITIVE angular velocity spins the wheel
+          forward so the car moves toward +X!
+        - Cylinder `size="radius half_width"` = 0.10 m radius, 0.05 m total thickness.
+          `zaxis="0 1 0"` aligns the cylinder's axis with the wheel axle (Y-axis).
+      -->
+
+      <!-- Front-left wheel -->
+      <body name="wheel_fl" pos="0.14 0.19 -0.04">
+        <joint name="joint_fl" type="hinge" axis="0 1 0" damping="0.1"/>
+        <geom name="geom_fl" type="cylinder" size="0.10 0.025" zaxis="0 1 0"
+              mass="0.4" material="wheel_mat" friction="0.9 0.005 0.0001"/>
+      </body>
+
+      <!-- Front-right wheel -->
+      <body name="wheel_fr" pos="0.14 -0.19 -0.04">
+        <joint name="joint_fr" type="hinge" axis="0 1 0" damping="0.1"/>
+        <geom name="geom_fr" type="cylinder" size="0.10 0.025" zaxis="0 1 0"
+              mass="0.4" material="wheel_mat" friction="0.9 0.005 0.0001"/>
+      </body>
+
+      <!-- Rear-left wheel -->
+      <body name="wheel_rl" pos="-0.14 0.19 -0.04">
+        <joint name="joint_rl" type="hinge" axis="0 1 0" damping="0.1"/>
+        <geom name="geom_rl" type="cylinder" size="0.10 0.025" zaxis="0 1 0"
+              mass="0.4" material="wheel_mat" friction="0.9 0.005 0.0001"/>
+      </body>
+
+      <!-- Rear-right wheel -->
+      <body name="wheel_rr" pos="-0.14 -0.19 -0.04">
+        <joint name="joint_rr" type="hinge" axis="0 1 0" damping="0.1"/>
+        <geom name="geom_rr" type="cylinder" size="0.10 0.025" zaxis="0 1 0"
+              mass="0.4" material="wheel_mat" friction="0.9 0.005 0.0001"/>
+      </body>
+    </body>
+
+    <!--
+      ENVIRONMENT OBSTACLES
+      - Pillars have no joint -> they are fixed/immovable obstacles.
+      - Crates have a <freejoint/> -> they are dynamic objects you can push around!
+    -->
+    <geom name="pillar_1" type="cylinder" pos="2.5 1.2 0.25" size="0.15 0.25" rgba="0.92 0.45 0.15 1"/>
+    <geom name="pillar_2" type="cylinder" pos="2.5 -1.2 0.25" size="0.15 0.25" rgba="0.92 0.45 0.15 1"/>
+    <geom name="pillar_3" type="cylinder" pos="5.0 0.0 0.25" size="0.18 0.25" rgba="0.20 0.78 0.42 1"/>
+
+    <body name="crate_1" pos="2.2 -0.6 0.15">
+      <freejoint/>
+      <geom type="box" size="0.15 0.15 0.15" mass="0.3" rgba="0.85 0.28 0.28 1"/>
+    </body>
+    <body name="crate_2" pos="3.5 0.5 0.15">
+      <freejoint/>
+      <geom type="box" size="0.15 0.15 0.15" mass="0.3" rgba="0.85 0.72 0.20 1"/>
+    </body>
+  </worldbody>
+
+  <!--
+    ACTUATORS (MOTORS)
+    The order defined here maps 1-to-1 to `data.ctrl[0..3]` in Python:
+      data.ctrl[0] -> motor_fl (front-left wheel)
+      data.ctrl[1] -> motor_fr (front-right wheel)
+      data.ctrl[2] -> motor_rl (rear-left wheel)
+      data.ctrl[3] -> motor_rr (rear-right wheel)
+
+    How a <velocity> actuator works in MuJoCo:
+      torque = kv * (ctrl - wheel_angular_velocity)
+    - `ctrl`       : desired wheel spin speed in rad/s (limited by `ctrlrange`)
+    - `kv`         : velocity feedback gain (higher = tracks target speed more stiffly)
+    - `forcerange` : max motor torque in N*m (keeps acceleration realistic so the car
+                     doesn't do a wheelie or flip on takeoff!)
+  -->
+  <actuator>
+    <velocity name="motor_fl" joint="joint_fl" kv="3.0" ctrlrange="-35 35" forcerange="-4 4"/>
+    <velocity name="motor_fr" joint="joint_fr" kv="3.0" ctrlrange="-35 35" forcerange="-4 4"/>
+    <velocity name="motor_rl" joint="joint_rl" kv="3.0" ctrlrange="-35 35" forcerange="-4 4"/>
+    <velocity name="motor_rr" joint="joint_rr" kv="3.0" ctrlrange="-35 35" forcerange="-4 4"/>
+  </actuator>
+</mujoco>

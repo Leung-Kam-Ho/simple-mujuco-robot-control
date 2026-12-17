@@ -1,0 +1,25 @@
+[project]
+name = "simple-mujuco-robot-control"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Kam Ho", email = "kamho.leung@polyu.edu.hk" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "mujoco>=4.2.0",
+    "numpy>=2.5.5",
+]
+
+[project.scripts]
+simple-mujuco-robot-control = "simple_mujuco_robot_control:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+# Prefer system/Homebrew Python on macOS: uv's standalone Python breaks `mjpython`
+# because mjpython resolves `@executable_path/../lib/libpython*.dylib` via `.venv/bin/python`.
+python-preference = "system"
